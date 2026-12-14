@@ -20,6 +20,7 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
@@ -62,6 +63,18 @@ fun isDeviceOnline(context: Context): Boolean {
     return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
 }
 
+private fun resolveDefaultWebClientId(context: Context): String? {
+    val resId = context.resources.getIdentifier(
+        "default_web_client_id",
+        "string",
+        context.packageName
+    )
+    if (resId == 0) return null
+    return runCatching { context.getString(resId) }
+        .getOrNull()
+        ?.takeIf { it.isNotBlank() }
+}
+
 fun launchGoogleSignIn(
     context: Context,
     credentialManager: CredentialManager,
@@ -70,6 +83,10 @@ fun launchGoogleSignIn(
     onAuthError: (String) -> Unit,
     onAuthCancelled: () -> Unit
 ) {
+    if (FirebaseApp.getApps(context).isEmpty()) {
+        onAuthError("Google Sign-In is not configured in this build. You can Play as Guest.")
+        return
+    }
     if (!isDeviceOnline(context)) {
         onAuthError("You are offline. Connect to the internet to sign in with Google.")
         return
@@ -78,10 +95,8 @@ fun launchGoogleSignIn(
         onAuthError("Unable to open Google Sign-In from this screen. Please try again.")
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
-        onAuthError("Google Sign-In configuration is missing.")
+    val clientId = resolveDefaultWebClientId(context) ?: run {
+        onAuthError("Google Sign-In configuration is missing. You can Play as Guest.")
         return
     }
 
@@ -144,14 +159,11 @@ suspend fun attemptSilentGoogleSignIn(
     context: Context,
     credentialManager: CredentialManager
 ): FirebaseUser? {
+    if (FirebaseApp.getApps(context).isEmpty()) return null
     Firebase.auth.currentUser?.let { return it }
     if (!isDeviceOnline(context)) return null
     val activity = context.findActivity() ?: return null
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
-        return null
-    }
+    val clientId = resolveDefaultWebClientId(context) ?: return null
     val googleIdOption = GetGoogleIdOption.Builder()
         .setFilterByAuthorizedAccounts(true)
         .setServerClientId(clientId)
@@ -191,7 +203,7 @@ suspend fun performGoogleSignOut(
         } catch (e: Exception) {
             Log.w("Auth", "Failed to clear credential state: ${e.message}")
         } finally {
-            Firebase.auth.signOut()
+            runCatching { Firebase.auth.signOut() }
         }
     }
 }

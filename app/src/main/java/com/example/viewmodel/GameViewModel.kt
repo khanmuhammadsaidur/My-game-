@@ -29,6 +29,7 @@ import com.example.shop.MockShopService
 import com.example.shop.PurchaseOutcome
 import com.example.shop.ShopService
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
@@ -90,12 +91,17 @@ class GameViewModel(
 ) : AndroidViewModel(application) {
     private val dao = GameDatabase.getInstance(application).gameDao()
     private val repository = GameRepository(dao)
-    private val cloudRepository = CloudSaveRepository(application)
+    private val isFirebaseAvailable = FirebaseApp.getApps(application).isNotEmpty()
+    private val cloudRepository: CloudSaveRepository? = if (isFirebaseAvailable) {
+        CloudSaveRepository(application)
+    } else {
+        null
+    }
     val shopService: ShopService = MockShopService(repository)
     val soundEngine = SoundEngine()
     val hapticManager = HapticManager(application)
 
-    private val auth = Firebase.auth
+    private val auth: FirebaseAuth? = if (isFirebaseAvailable) Firebase.auth else null
     private val cloudSyncMutex = Mutex()
     private var cloudObserverJob: Job? = null
     private var hasCompletedInitialCloudFetch = false
@@ -138,10 +144,10 @@ class GameViewModel(
     }
 
     init {
-        auth.addAuthStateListener(authListener)
+        auth?.addAuthStateListener(authListener)
         viewModelScope.launch {
             repository.ensureInitialized()
-            val existingUser = auth.currentUser
+            val existingUser = auth?.currentUser
             if (existingUser != null) {
                 syncOnSignIn(existingUser, offerMergePrompt = false)
             }
@@ -199,7 +205,7 @@ class GameViewModel(
     }
 
     fun retryCloudSync() {
-        val user = auth.currentUser ?: return
+        val user = auth?.currentUser ?: return
         viewModelScope.launch {
             syncOnSignIn(user, offerMergePrompt = !hasCompletedInitialCloudFetch)
         }
@@ -209,6 +215,15 @@ class GameViewModel(
         firebaseUser: FirebaseUser,
         offerMergePrompt: Boolean
     ) {
+        val repo = cloudRepository ?: run {
+            _authState.update {
+                it.copy(
+                    isAuthBusy = false,
+                    authError = "Firebase is not configured in this build. You can Play as Guest."
+                )
+            }
+            return
+        }
         val account = firebaseUser.toPlayerAccount()
         val uid = account.uid
         _authState.update {
@@ -226,7 +241,7 @@ class GameViewModel(
         cloudObserverJob = null
         hasCompletedInitialCloudFetch = false
 
-        val fetchResult = cloudRepository.fetchUserSave(uid)
+        val fetchResult = repo.fetchUserSave(uid)
         fetchResult.fold(
             onSuccess = { cloudSave ->
                 val hasLocal = repository.hasMeaningfulLocalProgress()
@@ -236,7 +251,7 @@ class GameViewModel(
                         displayName = account.displayName,
                         photoUrl = account.photoUrl
                     )
-                    val createRes = cloudRepository.createUserSave(uid, localSnap)
+                    val createRes = repo.createUserSave(uid, localSnap)
                     createRes.fold(
                         onSuccess = {
                             lastSyncedSignature = localSnap.copy(displayName = null, photoUrl = null).hashCode()
@@ -256,11 +271,11 @@ class GameViewModel(
                             }
                         },
                         onFailure = { error ->
-                            val msg = cloudRepository.friendlyErrorMessage(error)
+                            val msg = repo.friendlyErrorMessage(error)
                             _authState.update {
                                 it.copy(
                                     isAuthBusy = false,
-                                    cloudSyncStatus = if (cloudRepository.isOfflineError(error)) {
+                                    cloudSyncStatus = if (repo.isOfflineError(error)) {
                                         CloudSyncStatus.OFFLINE
                                     } else {
                                         CloudSyncStatus.ERROR
@@ -317,11 +332,11 @@ class GameViewModel(
                 }
             },
             onFailure = { error ->
-                val msg = cloudRepository.friendlyErrorMessage(error)
+                val msg = repo.friendlyErrorMessage(error)
                 _authState.update {
                     it.copy(
                         isAuthBusy = false,
-                        cloudSyncStatus = if (cloudRepository.isOfflineError(error)) {
+                        cloudSyncStatus = if (repo.isOfflineError(error)) {
                             CloudSyncStatus.OFFLINE
                         } else {
                             CloudSyncStatus.ERROR
@@ -336,6 +351,7 @@ class GameViewModel(
 
     fun resolveMergeChoice(mergeLocalAndCloud: Boolean) {
         val pending = _authState.value.pendingMerge ?: return
+        val repo = cloudRepository ?: return
         viewModelScope.launch {
             _authState.update {
                 it.copy(
@@ -348,7 +364,7 @@ class GameViewModel(
             repository.applyCloudSnapshot(chosen)
 
             if (mergeLocalAndCloud) {
-                val res = cloudRepository.updateUserSave(pending.uid, chosen)
+                val res = repo.updateUserSave(pending.uid, chosen)
                 res.fold(
                     onSuccess = {
                         lastSyncedSignature = chosen.copy(displayName = null, photoUrl = null).hashCode()
@@ -361,11 +377,11 @@ class GameViewModel(
                         _toastEvents.tryEmit("Guest & cloud progress merged!")
                     },
                     onFailure = { error ->
-                        val msg = cloudRepository.friendlyErrorMessage(error)
+                        val msg = repo.friendlyErrorMessage(error)
                         hasCompletedInitialCloudFetch = true
                         _authState.update {
                             it.copy(
-                                cloudSyncStatus = if (cloudRepository.isOfflineError(error)) {
+                                cloudSyncStatus = if (repo.isOfflineError(error)) {
                                     CloudSyncStatus.OFFLINE
                                 } else {
                                     CloudSyncStatus.ERROR
@@ -390,20 +406,21 @@ class GameViewModel(
     }
 
     private fun startCloudObserver(uid: String) {
+        val repo = cloudRepository ?: return
         cloudObserverJob?.cancel()
         cloudObserverJob = viewModelScope.launch {
-            cloudRepository.observeUserSave(uid)
+            repo.observeUserSave(uid)
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }
                         .filterIsInstance<FirebaseFirestoreException>()
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val rootError = firestoreError ?: error
-                    if (auth.currentUser?.uid == uid) {
-                        val msg = cloudRepository.friendlyErrorMessage(rootError)
+                    if (auth?.currentUser?.uid == uid) {
+                        val msg = repo.friendlyErrorMessage(rootError)
                         _authState.update {
                             it.copy(
-                                cloudSyncStatus = if (cloudRepository.isOfflineError(rootError)) {
+                                cloudSyncStatus = if (repo.isOfflineError(rootError)) {
                                     CloudSyncStatus.OFFLINE
                                 } else {
                                     CloudSyncStatus.ERROR
@@ -414,7 +431,7 @@ class GameViewModel(
                     }
                 }
                 .collect { remoteSave ->
-                    if (remoteSave != null && auth.currentUser?.uid == uid && _authState.value.pendingMerge == null) {
+                    if (remoteSave != null && auth?.currentUser?.uid == uid && _authState.value.pendingMerge == null) {
                         val sig = remoteSave.copy(displayName = null, photoUrl = null).hashCode()
                         if (sig != lastSyncedSignature) {
                             lastSyncedSignature = sig
@@ -429,6 +446,7 @@ class GameViewModel(
     }
 
     private fun scheduleCloudSync() {
+        val repo = cloudRepository ?: return
         val currentAuth = _authState.value
         val account = currentAuth.currentUser ?: return
         if (currentAuth.sessionMode != AuthSessionMode.SIGNED_IN ||
@@ -438,7 +456,7 @@ class GameViewModel(
             return
         }
         val uid = account.uid
-        if (auth.currentUser?.uid != uid) return
+        if (auth?.currentUser?.uid != uid) return
 
         viewModelScope.launch {
             cloudSyncMutex.withLock {
@@ -450,7 +468,7 @@ class GameViewModel(
                 )
                 lastSyncedSignature = snapshot.copy(displayName = null, photoUrl = null).hashCode()
                 _authState.update { it.copy(cloudSyncStatus = CloudSyncStatus.SYNCING) }
-                val res = cloudRepository.updateUserSave(uid, snapshot)
+                val res = repo.updateUserSave(uid, snapshot)
                 res.fold(
                     onSuccess = {
                         _authState.update {
@@ -458,10 +476,10 @@ class GameViewModel(
                         }
                     },
                     onFailure = { error ->
-                        val msg = cloudRepository.friendlyErrorMessage(error)
+                        val msg = repo.friendlyErrorMessage(error)
                         _authState.update {
                             it.copy(
-                                cloudSyncStatus = if (cloudRepository.isOfflineError(error)) {
+                                cloudSyncStatus = if (repo.isOfflineError(error)) {
                                     CloudSyncStatus.OFFLINE
                                 } else {
                                     CloudSyncStatus.ERROR
@@ -763,7 +781,7 @@ class GameViewModel(
 
     override fun onCleared() {
         super.onCleared()
-        auth.removeAuthStateListener(authListener)
+        auth?.removeAuthStateListener(authListener)
         soundEngine.stopEngine()
     }
 }
