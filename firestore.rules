@@ -1,0 +1,101 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUserSave(data) {
+      return data.userId is string &&
+             isValidId(data.userId) &&
+             (!('displayName' in data) || data.displayName == null || (data.displayName is string && data.displayName.size() <= 100)) &&
+             (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 1000)) &&
+             data.coins is int && data.coins >= 0 && data.coins <= 100000000 &&
+             data.gems is int && data.gems >= 0 && data.gems <= 100000000 &&
+             data.selectedCarId is string && data.selectedCarId.size() >= 1 && data.selectedCarId.size() <= 64 &&
+             data.selectedTrackId is string && data.selectedTrackId.size() >= 1 && data.selectedTrackId.size() <= 64 &&
+             data.bestScore is int && data.bestScore >= 0 && data.bestScore <= 100000000 &&
+             data.totalDistanceMeters is int && data.totalDistanceMeters >= 0 && data.totalDistanceMeters <= 1000000000 &&
+             data.totalNearMisses is int && data.totalNearMisses >= 0 && data.totalNearMisses <= 100000000 &&
+             data.totalCoinsCollected is int && data.totalCoinsCollected >= 0 && data.totalCoinsCollected <= 1000000000 &&
+             data.racesCompleted is int && data.racesCompleted >= 0 && data.racesCompleted <= 10000000 &&
+             data.dailyStreakDay is int && data.dailyStreakDay >= 0 && data.dailyStreakDay <= 30 &&
+             data.lastDailyClaimEpochDay is int && data.lastDailyClaimEpochDay >= -1 &&
+             data.lastFreeSpinEpochDay is int && data.lastFreeSpinEpochDay >= -1 &&
+             data.cars is map && data.cars.size() <= 20 &&
+             data.unlockedTracks is list && data.unlockedTracks.size() <= 10 &&
+             (data.unlockedTracks.size() == 0 || data.unlockedTracks[0] is string) &&
+             data.claimedMilestones is list && data.claimedMilestones.size() <= 30 &&
+             (data.claimedMilestones.size() == 0 || data.claimedMilestones[0] is string) &&
+             data.purchaseHistory is list && data.purchaseHistory.size() <= 100 &&
+             (data.purchaseHistory.size() == 0 || data.purchaseHistory[0] is map);
+    }
+
+    match /users/{userId} {
+      // Strictly owner-only read; listing all users is disallowed
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'coins', 'gems', 'selectedCarId', 'selectedTrackId',
+                         'bestScore', 'totalDistanceMeters', 'totalNearMisses',
+                         'totalCoinsCollected', 'racesCompleted', 'dailyStreakDay',
+                         'lastDailyClaimEpochDay', 'lastFreeSpinEpochDay',
+                         'cars', 'unlockedTracks', 'claimedMilestones', 'purchaseHistory',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'photoUrl',
+                         'coins', 'gems', 'selectedCarId', 'selectedTrackId',
+                         'bestScore', 'totalDistanceMeters', 'totalNearMisses',
+                         'totalCoinsCollected', 'racesCompleted', 'dailyStreakDay',
+                         'lastDailyClaimEpochDay', 'lastFreeSpinEpochDay',
+                         'cars', 'unlockedTracks', 'claimedMilestones', 'purchaseHistory',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidUserSave(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserSave(incoming()) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'photoUrl',
+                         'coins', 'gems', 'selectedCarId', 'selectedTrackId',
+                         'bestScore', 'totalDistanceMeters', 'totalNearMisses',
+                         'totalCoinsCollected', 'racesCompleted', 'dailyStreakDay',
+                         'lastDailyClaimEpochDay', 'lastFreeSpinEpochDay',
+                         'cars', 'unlockedTracks', 'claimedMilestones', 'purchaseHistory',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+  }
+}

@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">KING DRIFT</string>
+    <string name="tagline_subtitle">STREET &amp; HIGHWAY RACING</string>
+    <string name="nav_play">RACE</string>
+    <string name="nav_garage">GARAGE</string>
+    <string name="nav_shop">SHOP</string>
+    <string name="nav_rewards">REWARDS</string>
+    <string name="nav_settings">SETTINGS</string>
+    <string name="hud_speed_unit">KM/H</string>
+    <string name="hud_score">SCORE</string>
+    <string name="hud_nitro">NITRO</string>
+    <string name="btn_ignite">IGNITE RACE</string>
+    <string name="btn_retry">RACE AGAIN</string>
+    <string name="btn_menu">MAIN MENU</string>
+</resources>

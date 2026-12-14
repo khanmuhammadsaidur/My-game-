@@ -1,0 +1,126 @@
+{
+  "entities": {
+    "UserSave": {
+      "title": "UserSave",
+      "description": "Authenticated player's cloud-synced racing profile, currencies, owned/upgraded cars, tracks, milestones, and gem purchase history.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owning player (must match request.auth.uid)."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Optional Google profile display name (omitted if null)."
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional Google profile avatar URL (omitted if null)."
+        },
+        "coins": {
+          "type": "integer",
+          "description": "Current soft currency coin balance (>= 0)."
+        },
+        "gems": {
+          "type": "integer",
+          "description": "Current premium gem balance (>= 0)."
+        },
+        "selectedCarId": {
+          "type": "string",
+          "description": "Currently active vehicle ID."
+        },
+        "selectedTrackId": {
+          "type": "string",
+          "description": "Currently selected circuit TrackId name."
+        },
+        "bestScore": {
+          "type": "integer",
+          "description": "All-time highest single-race score."
+        },
+        "totalDistanceMeters": {
+          "type": "integer",
+          "description": "Cumulative distance driven in meters."
+        },
+        "totalNearMisses": {
+          "type": "integer",
+          "description": "Cumulative traffic near-misses."
+        },
+        "totalCoinsCollected": {
+          "type": "integer",
+          "description": "Cumulative coins collected."
+        },
+        "racesCompleted": {
+          "type": "integer",
+          "description": "Total completed races."
+        },
+        "dailyStreakDay": {
+          "type": "integer",
+          "description": "Current daily reward streak index."
+        },
+        "lastDailyClaimEpochDay": {
+          "type": "integer",
+          "description": "UTC epoch day of the most recent daily reward claim."
+        },
+        "lastFreeSpinEpochDay": {
+          "type": "integer",
+          "description": "UTC epoch day of the most recent free wheel spin."
+        },
+        "cars": {
+          "type": "object",
+          "description": "Map keyed by carId holding unlocked boolean, 4 upgrade levels, paintId, rimId, and spoilerId."
+        },
+        "unlockedTracks": {
+          "type": "array",
+          "description": "Bounded list of unlocked TrackId names."
+        },
+        "claimedMilestones": {
+          "type": "array",
+          "description": "Bounded list of claimed milestone IDs."
+        },
+        "purchaseHistory": {
+          "type": "array",
+          "description": "Bounded list (latest 100) of gem pack purchase maps."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of initial cloud profile creation (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest cloud save sync (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "coins",
+        "gems",
+        "selectedCarId",
+        "selectedTrackId",
+        "bestScore",
+        "totalDistanceMeters",
+        "totalNearMisses",
+        "totalCoinsCollected",
+        "racesCompleted",
+        "dailyStreakDay",
+        "lastDailyClaimEpochDay",
+        "lastFreeSpinEpochDay",
+        "cars",
+        "unlockedTracks",
+        "claimedMilestones",
+        "purchaseHistory",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserSave"
+      },
+      "description": "Per-user cloud save document strictly isolated to request.auth.uid == userId."
+    }
+  }
+}

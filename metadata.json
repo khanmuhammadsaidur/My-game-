@@ -1,0 +1,6 @@
+{
+  "name": "KING DRIFT",
+  "description": "Photorealistic endless arcade car racing game with garage upgrades, real-world tracks, daily rewards, and nitro boosts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
